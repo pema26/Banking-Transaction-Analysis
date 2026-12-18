@@ -1,35 +1,84 @@
 import argparse
 import csv
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
-def read_amount(value, default=None):
-    if value.strip() == "":
+def read_amount(row, column, default=None):
+    value = row[column].strip()
+    if value == "":
         return default
-    return Decimal(value)
+
+    try:
+        amount = Decimal(value)
+    except InvalidOperation as error:
+        raise ValueError(f"{column} must be a valid amount") from error
+    if not amount.is_finite() or not -10**12 < amount < 10**12:
+        raise ValueError(f"{column} is outside the supported range")
+    if amount != amount.quantize(Decimal("0.01")):
+        raise ValueError(f"{column} must be in whole pennies")
+    return amount
+
+
+def read_transaction(row):
+    if None in row or None in row.values():
+        raise ValueError("the row has the wrong number of columns")
+
+    number = int(row["Transaction Number"])
+    if not 1 <= number <= 2_147_483_647:
+        raise ValueError("transaction number must fit in a positive PostgreSQL integer")
+
+    description = row["Transaction Description"].strip()
+    if not description:
+        raise ValueError("transaction description is empty")
+
+    # In a statement, an empty debit or credit means no money moved that way.
+    zero = Decimal("0.00")
+    debit = read_amount(row, "Debit Amount", zero)
+    credit = read_amount(row, "Credit Amount", zero)
+    if debit < zero or credit < zero:
+        raise ValueError("debit and credit cannot be negative")
+    if (debit > zero) == (credit > zero):
+        raise ValueError("enter exactly one positive debit or credit")
+
+    return {
+        "number": number,
+        "booked_on": date.fromisoformat(row["Transaction Date"].strip()),
+        "kind": row["Transaction Type"],
+        "description": description,
+        "debit": debit,
+        "credit": credit,
+        "balance": read_amount(row, "Balance"),
+        "category": row["Category"],
+    }
 
 
 def read_transactions(path):
     transactions = []
-    zero = Decimal("0.00")
+    seen_numbers = set()
 
     with path.open(encoding="utf-8-sig", newline="") as statement:
-        for row in csv.DictReader(statement):
-            # In a statement, an empty debit or credit means no money moved that way.
-            transaction = {
-                "number": int(row["Transaction Number"]),
-                "booked_on": date.fromisoformat(row["Transaction Date"]),
-                "kind": row["Transaction Type"],
-                "description": row["Transaction Description"],
-                "debit": read_amount(row["Debit Amount"], zero),
-                "credit": read_amount(row["Credit Amount"], zero),
-                "balance": read_amount(row["Balance"]),
-                "category": row["Category"],
-            }
-            transactions.append(transaction)
+        reader = csv.DictReader(statement, strict=True)
+        try:
+            header = reader.fieldnames or []
+            if len(header) != len(set(header)):
+                raise ValueError("column names must be unique")
 
+            for row in reader:
+                transaction = read_transaction(row)
+                number = transaction["number"]
+                if number in seen_numbers:
+                    raise ValueError(f"transaction number {number} appears twice")
+                seen_numbers.add(number)
+                transactions.append(transaction)
+        except KeyError as error:
+            raise ValueError(f"CSV line {reader.line_num}: missing column {error}") from error
+        except (ValueError, csv.Error) as error:
+            raise ValueError(f"CSV line {reader.line_num}: {error}") from error
+
+    if not transactions:
+        raise ValueError("the statement contains no transactions")
     return transactions
 
 
@@ -39,7 +88,11 @@ def main():
     parser.add_argument("path", nargs="?", type=Path, default=sample)
     args = parser.parse_args()
 
-    transactions = read_transactions(args.path)
+    try:
+        transactions = read_transactions(args.path)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Import failed: {error}\n")
+
     print(f"Read {len(transactions)} transactions.")
 
 
