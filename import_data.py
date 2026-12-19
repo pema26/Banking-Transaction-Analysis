@@ -66,6 +66,7 @@ def read_transactions(path):
         reader = csv.DictReader(statement, strict=True)
         try:
             header = reader.fieldnames or []
+            # DictReader would overwrite values from columns with the same name.
             if len(header) != len(set(header)):
                 raise ValueError("column names must be unique")
 
@@ -95,6 +96,7 @@ def main():
 
     try:
         transactions = read_transactions(args.path)
+        # Without --dataset, read the CSV without saving it.
         if args.dataset is None:
             print(f"Read {len(transactions)} transactions.")
             return

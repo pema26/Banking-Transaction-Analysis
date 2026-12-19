@@ -7,7 +7,7 @@ import psycopg
 def connect():
     url = os.environ.get("DATABASE_URL")
     if not url:
-        raise ValueError("Set DATABASE_URL before importing into PostgreSQL.")
+        raise ValueError("Set DATABASE_URL before importing into PostgreSQL")
     return psycopg.connect(url, connect_timeout=5)
 
 
@@ -50,7 +50,7 @@ def save_transactions(dataset, transactions):
             )
             if number in existing:
                 if existing[number] != values:
-                    raise ValueError(f"Transaction {number} already exists with different values.")
+                    raise ValueError(f"Transaction {number} already exists with different values")
                 continue
             new_rows.append((dataset_id, number, *values))
 

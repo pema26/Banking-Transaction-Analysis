@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS datasets (
     id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- Ignore leading and trailing spaces when checking the name length.
     name text NOT NULL UNIQUE CHECK (length(btrim(name)) BETWEEN 1 AND 80)
 );
 
