@@ -4,6 +4,10 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import psycopg
+
+from db import save_transactions
+
 
 def read_amount(row, column, default=None):
     value = row[column].strip()
@@ -86,14 +90,20 @@ def main():
     sample = Path(__file__).with_name("data") / "sample.csv"
     parser = argparse.ArgumentParser(description="Read a bank statement CSV.")
     parser.add_argument("path", nargs="?", type=Path, default=sample)
+    parser.add_argument("--dataset", help="Save the statement under this account name.")
     args = parser.parse_args()
 
     try:
         transactions = read_transactions(args.path)
-    except (OSError, ValueError) as error:
+        if args.dataset is None:
+            print(f"Read {len(transactions)} transactions.")
+            return
+
+        added = save_transactions(args.dataset, transactions)
+    except (OSError, ValueError, psycopg.Error) as error:
         parser.exit(1, f"Import failed: {error}\n")
 
-    print(f"Read {len(transactions)} transactions.")
+    print(f"Added {added} transactions. Skipped {len(transactions) - added} already present.")
 
 
 if __name__ == "__main__":
