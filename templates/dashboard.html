@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Payment Review</title>
+</head>
+<body>
+    <main>
+        <h1>Payment Review</h1>
+        {% if error %}
+            <p>{{ error }}</p>
+        {% elif not months %}
+            <p>Import a CSV statement to see monthly cash flow.</p>
+        {% else %}
+            <h2>{{ dataset.name }}</h2>
+            <table>
+                <caption>Monthly cash flow</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Month</th>
+                        <th scope="col">Money in</th>
+                        <th scope="col">Money out</th>
+                        <th scope="col">Net</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for month in months %}
+                        <tr>
+                            <th scope="row">{{ month.month.strftime("%B %Y") }}</th>
+                            <td>{{ month.incoming | gbp }}</td>
+                            <td>{{ month.outgoing | gbp }}</td>
+                            <td>{{ (month.incoming - month.outgoing) | gbp }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </main>
+</body>
+</html>
