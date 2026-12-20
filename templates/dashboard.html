@@ -10,10 +10,40 @@
         <h1>Payment Review</h1>
         {% if error %}
             <p>{{ error }}</p>
-        {% elif not months %}
+        {% elif not datasets %}
             <p>Import a CSV statement to see monthly cash flow.</p>
         {% else %}
-            <h2>{{ dataset.name }}</h2>
+            <form method="get" action="{{ url_for('dashboard') }}">
+                <label for="dataset">Account</label>
+                <select id="dataset" name="dataset">
+                    {% for account in datasets %}
+                        <option value="{{ account.id }}"{% if account.id == dataset.id %} selected{% endif %}>
+                            {{ account.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <button type="submit">Choose account</button>
+            </form>
+
+            {% if years %}
+                <form method="get" action="{{ url_for('dashboard') }}">
+                    <input type="hidden" name="dataset" value="{{ dataset.id }}">
+                    <label for="year">Year</label>
+                    <select id="year" name="year">
+                        {% for option in years %}
+                            <option{% if option == year %} selected{% endif %}>{{ option }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit">Choose year</button>
+                </form>
+            {% endif %}
+
+            {% if not months %}
+                <p>This account has no transactions yet.</p>
+            {% endif %}
+        {% endif %}
+
+        {% if months %}
             <table>
                 <caption>Monthly cash flow</caption>
                 <thead>
@@ -37,15 +67,24 @@
             </table>
 
             <h2>Possible recurring payments</h2>
-            {% if recurring %}
-                <ul>
-                    {% for payment in recurring %}
-                        <li>{{ payment.description }} ({{ payment.kind }}) &middot; {{ payment.debit | gbp }}</li>
-                    {% endfor %}
-                </ul>
+            {% for payment in recurring %}
+                <article>
+                    <h3>{{ payment.description }} ({{ payment.kind }})</h3>
+                    {% if payment.amount_change %}
+                        <p>
+                            {{ "Up" if payment.amount_change > 0 else "Down" }}
+                            {{ payment.amount_change | abs | gbp }} on {{ payment.change_date.strftime("%d %b %Y") }}
+                        </p>
+                    {% endif %}
+                    <ol>
+                        <li>{{ payment.first_date.strftime("%d %b %Y") }} &middot; {{ payment.first_amount | gbp }}</li>
+                        <li>{{ payment.previous_date.strftime("%d %b %Y") }} &middot; {{ payment.previous_amount | gbp }}</li>
+                        <li>{{ payment.booked_on.strftime("%d %b %Y") }} &middot; {{ payment.debit | gbp }}</li>
+                    </ol>
+                </article>
             {% else %}
                 <p>No recurring payments found.</p>
-            {% endif %}
+            {% endfor %}
         {% endif %}
     </main>
 </body>

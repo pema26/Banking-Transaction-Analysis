@@ -9,7 +9,9 @@ WITH debits AS (
 ), payment_history AS (
     SELECT *,
            lag(booked_on) OVER payment_order AS previous_date,
-           lag(booked_on, 2) OVER payment_order AS first_date
+           lag(booked_on, 2) OVER payment_order AS first_date,
+           lag(debit) OVER payment_order AS previous_amount,
+           lag(debit, 2) OVER payment_order AS first_amount
     FROM debits
     WINDOW payment_order AS (
         PARTITION BY merchant_key, kind
@@ -17,7 +19,13 @@ WITH debits AS (
     )
 )
 -- Keep the newest match for each merchant and transaction type.
-SELECT DISTINCT ON (merchant_key, kind) description, kind, booked_on, debit
+SELECT DISTINCT ON (merchant_key, kind) description, kind, booked_on, debit,
+       first_date, first_amount, previous_date, previous_amount,
+       -- An increase can still be relevant when the next bill stays flat.
+       CASE WHEN debit <> previous_amount THEN debit - previous_amount
+            ELSE previous_amount - first_amount END AS amount_change,
+       CASE WHEN debit <> previous_amount THEN booked_on
+            ELSE previous_date END AS change_date
 FROM payment_history
 -- Two consecutive gaps give us three payments to compare.
 WHERE booked_on - previous_date BETWEEN 25 AND 35
