@@ -35,6 +35,17 @@
                     {% endfor %}
                 </tbody>
             </table>
+
+            <h2>Possible recurring payments</h2>
+            {% if recurring %}
+                <ul>
+                    {% for payment in recurring %}
+                        <li>{{ payment.description }} ({{ payment.kind }}) &middot; {{ payment.debit | gbp }}</li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>No recurring payments found.</p>
+            {% endif %}
         {% endif %}
     </main>
 </body>
