@@ -37,6 +37,7 @@ def read_recurring(cursor, dataset_id, as_of):
 @app.get("/")
 def dashboard():
     months = []
+    categories = []
     recurring = []
     reviews = {}
     try:
@@ -62,17 +63,26 @@ def dashboard():
             if years and year not in years:
                 year = years[0]
             if years:
+                period = (dataset["id"], date(year, 1, 1), date(year, 12, 31))
                 cursor.execute("""
                     SELECT date_trunc('month', booked_on)::date AS month,
-                           sum(credit) AS incoming, sum(debit) AS outgoing,
+                           count(*) AS count, sum(credit) AS incoming, sum(debit) AS outgoing,
                            max(booked_on) AS last_date
                     FROM transactions
                     WHERE dataset_id = %s AND booked_on BETWEEN %s AND %s
                     GROUP BY month
                     ORDER BY month
-                """, (dataset["id"], date(year, 1, 1), date(year, 12, 31)))
+                """, period)
                 months = cursor.fetchall()
                 if months:
+                    cursor.execute("""
+                        SELECT category, sum(debit) AS outgoing
+                        FROM transactions
+                        WHERE dataset_id = %s AND booked_on BETWEEN %s AND %s AND debit > 0
+                        GROUP BY category
+                        ORDER BY outgoing DESC, category
+                    """, period)
+                    categories = cursor.fetchall()
                     # Earlier years can supply the first payments in a match.
                     recurring = read_recurring(cursor, dataset["id"], months[-1]["last_date"])
                     if recurring:
@@ -85,11 +95,23 @@ def dashboard():
             "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running."
         ), 503
 
+    incoming = outgoing = count = peak = 0
+    for month in months:
+        incoming += month["incoming"]
+        outgoing += month["outgoing"]
+        count += month["count"]
+        peak = max(peak, month["outgoing"])
+
+    # The highest month sets the scale for the spending bars.
+    for month in months:
+        month["bar_width"] = round(100 * month["outgoing"] / peak, 1) if peak else 0
+
     if recurring and "review_token" not in session:
         session["review_token"] = secrets.token_urlsafe(24)
     return render_template(
         "dashboard.html", datasets=datasets, dataset=dataset, years=years,
-        year=year, months=months, recurring=recurring, reviews=reviews,
+        year=year, months=months, categories=categories, recurring=recurring, reviews=reviews,
+        incoming=incoming, outgoing=outgoing, count=count,
     )
 
 
