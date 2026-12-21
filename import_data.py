@@ -1,12 +1,23 @@
 import argparse
 import csv
-from datetime import date
+from contextlib import closing
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from zipfile import BadZipFile
 
 import psycopg
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 
 from db import save_transactions
+
+
+MONEYDATA_SHEET = "Anonymized Original with Catego"
+MONEYDATA_COLUMNS = (
+    "Transaction Number", "Transaction Date", "Transaction Type",
+    "Transaction Description", "Debit Amount", "Credit Amount", "Balance", "Category",
+)
 
 
 def read_amount(row, column, default=None):
@@ -59,6 +70,9 @@ def read_transaction(row):
 
 
 def read_transactions(path):
+    if path.suffix.lower() == ".xlsx":
+        return read_moneydata(path)
+
     transactions = []
     seen_numbers = set()
 
@@ -87,9 +101,60 @@ def read_transactions(path):
     return transactions
 
 
+def moneydata_date(value):
+    if isinstance(value, date):
+        # This workbook swaps the day and month in Excel date cells.
+        return date(value.year, value.day, value.month)
+    return datetime.strptime(str(value).strip(), "%d/%m/%Y").date()
+
+
+def read_moneydata(path):
+    transactions = []
+    seen_numbers = set()
+    previous_date = None
+
+    with closing(load_workbook(path, read_only=True, data_only=True)) as workbook:
+        if MONEYDATA_SHEET not in workbook.sheetnames:
+            raise ValueError("Excel import expects the original MoneyData worksheet")
+        rows = iter(workbook[MONEYDATA_SHEET].values)
+        header = next(rows, ())
+        if header[:len(MONEYDATA_COLUMNS)] != MONEYDATA_COLUMNS:
+            raise ValueError("MoneyData column names do not match the original workbook")
+
+        for line, values in enumerate(rows, start=2):
+            values = values[:len(MONEYDATA_COLUMNS)]
+            if all(value is None or value == "" for value in values):
+                continue
+
+            row = {}
+            for column, value in zip(MONEYDATA_COLUMNS, values):
+                row[column] = "" if value is None else str(value)
+            try:
+                row["Transaction Date"] = moneydata_date(values[1]).isoformat()
+                row["Transaction Type"] = row["Transaction Type"].strip().upper() or "UNKNOWN"
+                row["Category"] = row["Category"].strip() or "Uncategorised"
+                transaction = read_transaction(row)
+                number = transaction["number"]
+                booked_on = transaction["booked_on"]
+                if number in seen_numbers:
+                    raise ValueError(f"transaction number {number} appears twice")
+                if previous_date is not None and booked_on > previous_date:
+                    raise ValueError("expected newest-first dates after correcting Excel cells")
+            except (IndexError, KeyError, ValueError) as error:
+                raise ValueError(f"Workbook row {line}: {error}") from error
+
+            transactions.append(transaction)
+            seen_numbers.add(number)
+            previous_date = booked_on
+
+    if not transactions:
+        raise ValueError("the workbook contains no transactions")
+    return transactions
+
+
 def main():
     sample = Path(__file__).with_name("data") / "sample.csv"
-    parser = argparse.ArgumentParser(description="Read a bank statement CSV.")
+    parser = argparse.ArgumentParser(description="Read a statement CSV or the MoneyData workbook.")
     parser.add_argument("path", nargs="?", type=Path, default=sample)
     parser.add_argument("--dataset", help="Save the statement under this account name.")
     args = parser.parse_args()
@@ -102,7 +167,7 @@ def main():
             return
 
         added = save_transactions(args.dataset, transactions)
-    except (OSError, ValueError, psycopg.Error) as error:
+    except (OSError, ValueError, BadZipFile, InvalidFileException, psycopg.Error) as error:
         parser.exit(1, f"Import failed: {error}\n")
 
     print(f"Added {added} transactions. Skipped {len(transactions) - added} already present.")
