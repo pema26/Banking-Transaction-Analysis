@@ -11,17 +11,21 @@ def connect():
     return psycopg.connect(url, connect_timeout=5)
 
 
+def ensure_schema(connection):
+    schema = Path(__file__).with_name("sql") / "schema.sql"
+    # Two requests can otherwise both try to create the same tables.
+    connection.execute("SELECT pg_advisory_xact_lock(hashtext('payment_review_schema'))")
+    connection.execute(schema.read_text(encoding="utf-8"))
+    connection.commit()
+
+
 def save_transactions(dataset, transactions):
     dataset = dataset.strip()
     if not 1 <= len(dataset) <= 80:
         raise ValueError("dataset name must be between 1 and 80 characters")
 
-    schema = Path(__file__).with_name("sql") / "schema.sql"
     with connect() as connection:
-        # Two first imports can otherwise both try to create the same tables.
-        connection.execute("SELECT pg_advisory_xact_lock(hashtext('payment_review_schema'))")
-        connection.execute(schema.read_text(encoding="utf-8"))
-        connection.commit()
+        ensure_schema(connection)
 
         connection.execute(
             "INSERT INTO datasets (name) VALUES (%s) ON CONFLICT (name) DO NOTHING",
@@ -64,3 +68,40 @@ def save_transactions(dataset, transactions):
                 """, new_rows)
 
     return len(new_rows)
+
+
+def reviews_table_exists(cursor):
+    cursor.execute("SELECT to_regclass('payment_reviews') IS NOT NULL AS ready")
+    return cursor.fetchone()["ready"]
+
+
+def read_reviews(cursor, dataset_id):
+    if not reviews_table_exists(cursor):
+        return {}
+
+    cursor.execute("""
+        SELECT merchant_key, kind, status FROM payment_reviews WHERE dataset_id = %s
+    """, (dataset_id,))
+    reviews = {}
+    for row in cursor:
+        reviews[(row["merchant_key"], row["kind"])] = row["status"]
+    return reviews
+
+
+def save_review(connection, cursor, dataset_id, payment, status):
+    # Accounts imported before reviews were added can keep their existing data.
+    if not reviews_table_exists(cursor):
+        ensure_schema(connection)
+
+    key = (dataset_id, payment["merchant_key"], payment["kind"])
+    if status == "pending":
+        cursor.execute("""
+            DELETE FROM payment_reviews WHERE dataset_id = %s AND merchant_key = %s AND kind = %s
+        """, key)
+    else:
+        cursor.execute("""
+            INSERT INTO payment_reviews (dataset_id, merchant_key, kind, status)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (dataset_id, merchant_key, kind)
+            DO UPDATE SET status = EXCLUDED.status
+        """, (*key, status))

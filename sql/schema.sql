@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS transactions (
 
 CREATE INDEX IF NOT EXISTS transactions_by_date
     ON transactions (dataset_id, booked_on);
+
+CREATE TABLE IF NOT EXISTS payment_reviews (
+    dataset_id integer NOT NULL REFERENCES datasets(id),
+    merchant_key text NOT NULL,
+    kind text NOT NULL,
+    status text NOT NULL CHECK (status IN ('confirmed', 'dismissed')),
+    PRIMARY KEY (dataset_id, merchant_key, kind)
+);

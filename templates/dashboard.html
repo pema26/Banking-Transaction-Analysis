@@ -66,10 +66,11 @@
                 </tbody>
             </table>
 
-            <h2>Possible recurring payments</h2>
+            <h2 id="recurring">Possible recurring payments</h2>
             {% for payment in recurring %}
                 <article>
                     <h3>{{ payment.description }} ({{ payment.kind }})</h3>
+                    <p>Review status: {{ reviews.get((payment.merchant_key, payment.kind), "pending") | capitalize }}</p>
                     {% if payment.amount_change %}
                         <p>
                             {{ "Up" if payment.amount_change > 0 else "Down" }}
@@ -81,6 +82,15 @@
                         <li>{{ payment.previous_date.strftime("%d %b %Y") }} &middot; {{ payment.previous_amount | gbp }}</li>
                         <li>{{ payment.booked_on.strftime("%d %b %Y") }} &middot; {{ payment.debit | gbp }}</li>
                     </ol>
+                    <form method="post" action="{{ url_for('review_payment') }}">
+                        <input type="hidden" name="review_token" value="{{ session.review_token }}">
+                        <input type="hidden" name="dataset" value="{{ dataset.id }}">
+                        <input type="hidden" name="year" value="{{ year }}">
+                        <input type="hidden" name="transaction_number" value="{{ payment.transaction_number }}">
+                        <button type="submit" name="status" value="confirmed">Confirm</button>
+                        <button type="submit" name="status" value="dismissed">Dismiss</button>
+                        <button type="submit" name="status" value="pending">Reset</button>
+                    </form>
                 </article>
             {% else %}
                 <p>No recurring payments found.</p>
