@@ -19,7 +19,7 @@ WITH debits AS (
     )
 )
 -- Keep the newest match for each merchant and transaction type.
-SELECT DISTINCT ON (merchant_key, kind) description, kind, booked_on, debit,
+SELECT DISTINCT ON (merchant_key, kind) transaction_number, merchant_key, description, kind, booked_on, debit,
        first_date, first_amount, previous_date, previous_amount,
        -- An increase can still be relevant when the next bill stays flat.
        CASE WHEN debit <> previous_amount THEN debit - previous_amount

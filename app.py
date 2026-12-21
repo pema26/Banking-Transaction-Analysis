@@ -1,15 +1,17 @@
+import secrets
 from datetime import date
 from pathlib import Path
 
-from flask import Flask, abort, render_template, request
+from flask import Flask, abort, redirect, render_template, request, session, url_for
 from psycopg import OperationalError
 from psycopg.errors import UndefinedTable
 from psycopg.rows import dict_row
 
-from db import connect
+from db import connect, read_reviews, save_review
 
 
 app = Flask(__name__)
+app.secret_key = secrets.token_hex(32)
 RECURRING_SQL = (Path(__file__).with_name("sql") / "recurring.sql").read_text(encoding="utf-8")
 
 
@@ -27,10 +29,16 @@ def select_dataset(datasets, selected_id):
     abort(404)
 
 
+def read_recurring(cursor, dataset_id, as_of):
+    cursor.execute(RECURRING_SQL, {"dataset_id": dataset_id, "as_of": as_of})
+    return cursor.fetchall()
+
+
 @app.get("/")
 def dashboard():
     months = []
     recurring = []
+    reviews = {}
     try:
         with connect() as connection, connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute("SELECT id, name FROM datasets ORDER BY name")
@@ -66,9 +74,9 @@ def dashboard():
                 months = cursor.fetchall()
                 if months:
                     # Earlier years can supply the first payments in a match.
-                    params = {"dataset_id": dataset["id"], "as_of": months[-1]["last_date"]}
-                    cursor.execute(RECURRING_SQL, params)
-                    recurring = cursor.fetchall()
+                    recurring = read_recurring(cursor, dataset["id"], months[-1]["last_date"])
+                    if recurring:
+                        reviews = read_reviews(cursor, dataset["id"])
     except UndefinedTable:
         # The importer creates the tables on the first import.
         return render_template("dashboard.html", datasets=[])
@@ -77,10 +85,56 @@ def dashboard():
             "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running."
         ), 503
 
+    if recurring and "review_token" not in session:
+        session["review_token"] = secrets.token_urlsafe(24)
     return render_template(
         "dashboard.html", datasets=datasets, dataset=dataset, years=years,
-        year=year, months=months, recurring=recurring,
+        year=year, months=months, recurring=recurring, reviews=reviews,
     )
+
+
+@app.post("/review")
+def review_payment():
+    token = session.get("review_token")
+    submitted = request.form.get("review_token", "")
+    if not token or not secrets.compare_digest(token.encode(), submitted.encode()):
+        abort(400)
+
+    dataset_id = request.form.get("dataset", type=int)
+    year = request.form.get("year", type=int)
+    number = request.form.get("transaction_number", type=int)
+    status = request.form.get("status")
+    if not dataset_id or not number or year is None or not 1 <= year <= 9999:
+        abort(400)
+    if status not in ("confirmed", "dismissed", "pending"):
+        abort(400)
+
+    try:
+        with connect() as connection, connection.cursor(row_factory=dict_row) as cursor:
+            cursor.execute("""
+                SELECT max(booked_on) AS last_date
+                FROM transactions
+                WHERE dataset_id = %s AND booked_on BETWEEN %s AND %s
+            """, (dataset_id, date(year, 1, 1), date(year, 12, 31)))
+            as_of = cursor.fetchone()["last_date"]
+            if as_of is None:
+                abort(404)
+
+            # Check the suggestion against the selected statement before saving.
+            for payment in read_recurring(cursor, dataset_id, as_of):
+                if payment["transaction_number"] == number:
+                    save_review(connection, cursor, dataset_id, payment, status)
+                    break
+            else:
+                abort(404)
+    except UndefinedTable:
+        abort(404)
+    except (OperationalError, ValueError):
+        return render_template(
+            "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running."
+        ), 503
+
+    return redirect(url_for("dashboard", dataset=dataset_id, year=year, _anchor="recurring"), code=303)
 
 
 if __name__ == "__main__":
