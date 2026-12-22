@@ -16,6 +16,7 @@ import psycopg
 from openpyxl import Workbook
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from psycopg.errors import InsufficientPrivilege
 
 from app import app
 from db import connect, save_transactions
@@ -23,6 +24,15 @@ from import_data import MONEYDATA_COLUMNS, MONEYDATA_SHEET, read_transactions
 
 
 SAMPLE = Path(__file__).resolve().parents[1] / "data" / "sample.csv"
+
+
+class DashboardErrorTests(unittest.TestCase):
+    def test_database_permission_error_shows_an_error_page(self):
+        with patch("app.connect", side_effect=InsufficientPrivilege("test database permission denied")):
+            with self.assertLogs(app.logger, level="ERROR"):
+                response = app.test_client().get("/")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Check DATABASE_URL", response.text)
 
 
 class WorkbookTests(unittest.TestCase):
@@ -80,6 +90,19 @@ class PostgreSQLTests(unittest.TestCase):
         with connect() as connection:
             self.assertEqual(connection.execute("SELECT count(*) FROM transactions").fetchone()[0], 7)
 
+    def test_older_csv_labels_do_not_cause_a_reimport_conflict(self):
+        sample = read_transactions(SAMPLE)
+        row = dict(sample[0], category="Uncategorised")
+        self.assertEqual(save_transactions("Demo", [row]), 1)
+        with connect() as connection:
+            connection.execute(
+                "UPDATE transactions SET kind = %s, category = %s", ("\tdd ", " "),
+            )
+
+        self.assertEqual(save_transactions("Demo", [row]), 0)
+        page = app.test_client().get("/")
+        self.assertIn("Uncategorised", page.text)
+
     def test_import_dashboard_and_review(self):
         sample = read_transactions(SAMPLE)
         self.assertEqual(save_transactions("Demo", sample), 7)
@@ -91,7 +114,7 @@ class PostgreSQLTests(unittest.TestCase):
         client = app.test_client()
         page = client.get("/", query_string={"dataset": ids["Demo"], "year": 2024})
         self.assertEqual(page.status_code, 200)
-        self.assertIn("Music Plan (DD)", page.text)
+        self.assertIn("Music Plan", page.text)
         self.assertIn("-£143.47", page.text)
         self.assertIn("£155.97", page.text)
         self.assertIn("Money out by category", page.text)
@@ -103,10 +126,10 @@ class PostgreSQLTests(unittest.TestCase):
             form["review_token"] = session["review_token"]
 
         result = client.post("/review", data=form, follow_redirects=True)
-        self.assertIn("Review status: Confirmed", result.text)
+        self.assertIn(">Confirmed</span>", result.text)
         other = client.get("/", query_string={"dataset": ids["Other"], "year": 2024})
-        self.assertIn("Review status: Pending", other.text)
+        self.assertIn(">Pending</span>", other.text)
 
         form["status"] = "pending"
         result = client.post("/review", data=form, follow_redirects=True)
-        self.assertIn("Review status: Pending", result.text)
+        self.assertIn(">Pending</span>", result.text)

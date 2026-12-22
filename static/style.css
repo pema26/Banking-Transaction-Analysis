@@ -234,6 +234,90 @@ thead th {
     margin-top: 10px; 
 }
 
+.section-title {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.section-title span {
+    color: #49635c;
+    font-size: .87rem;
+}
+
+.payment-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.payment-heading h3 {
+    overflow-wrap: anywhere;
+}
+
+.payment-amount {
+    display: grid;
+    gap: 3px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.payment-amount span {
+    font-size: .82rem;
+    color: #49635c;
+}
+
+.payment-amount .increase {
+    color: #8a351d;
+    font-weight: 650;
+}
+
+details {
+    margin-top: 7px;
+}
+
+summary {
+    cursor: pointer;
+    color: #126050;
+    font-size: .87rem;
+}
+
+.status {
+    margin-left: 5px;
+    color: #49635c;
+    background: #edf2ef;
+    padding: 2px 7px;
+    border-radius: 4px;
+}
+
+/* The second class adds a colour for each saved status. */
+.status.confirmed {
+    background: #dff4ea;
+    color: #175744;
+}
+
+.status.dismissed {
+    background: #faeee7;
+    color: #773b23;
+}
+
+.evidence {
+    max-width: 320px;
+    list-style: none;
+    padding: 0;
+    font-size: .88rem;
+}
+
+.evidence li {
+    display: flex;
+    justify-content: space-between;
+    border-bottom: 1px solid #e1eae5;
+    padding: 6px 0;
+}
+
 .empty p { 
     margin-top: 12px; 
 }

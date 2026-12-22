@@ -96,7 +96,7 @@
                         <thead><tr><th scope="col">Category</th><th scope="col">Money out</th></tr></thead>
                         <tbody>
                         {% for category in categories %}
-                        <tr><th scope="row">{{ category.category }}</th><td>{{ category.outgoing|gbp }}</td></tr>
+                        <tr><th scope="row">{{ category.category_label }}</th><td>{{ category.outgoing|gbp }}</td></tr>
                         {% endfor %}
                         </tbody>
                     </table>
@@ -109,7 +109,13 @@
     </section>
 
     <section id="recurring" class="panel recurring" aria-labelledby="recurring-title">
-        <h2 id="recurring-title">Possible recurring payments</h2>
+        <div class="section-title">
+            <h2 id="recurring-title">Possible recurring payments</h2>
+            <span>{{ recurring|length }} {{ "suggestion" if recurring|length == 1 else "suggestions" }}</span>
+        </div>
+        <p class="note">
+            As of {{ months[-1].last_date.strftime("%d %b %Y") }}. Suggestions use three payments roughly a month apart.
+        </p>
         {% if recurring %}
         <p class="note">
             Direct debit (DD or D/D) &middot; Debit card (DEB)
@@ -117,29 +123,46 @@
         </p>
         {% endif %}
         {% for payment in recurring %}
+            {% set status = reviews.get((payment.merchant_key, payment.kind), "pending") %}
             <article class="payment">
-                <h3>{{ payment.description }} ({{ payment.kind }})</h3>
-                <p>Review status: {{ reviews.get((payment.merchant_key, payment.kind), "pending") | capitalize }}</p>
-                {% if payment.amount_change %}
-                    <p>
-                        {{ "Up" if payment.amount_change > 0 else "Down" }}
-                        {{ payment.amount_change | abs | gbp }} on {{ payment.change_date.strftime("%d %b %Y") }}
-                    </p>
+                <div class="payment-heading">
+                    <div>
+                        <h3>{{ payment.description }}</h3>
+                        <p class="note">{{ payment.kind }} &middot; Last matching payment {{ payment.booked_on.strftime("%d %b %Y") }}</p>
+                    </div>
+                    <div class="payment-amount">
+                        <strong>{{ payment.debit | gbp }}</strong>
+                        {% if payment.amount_change %}
+                        <span{% if payment.amount_change > 0 %} class="increase"{% endif %}>
+                            {{ "Up" if payment.amount_change > 0 else "Down" }}
+                            {{ payment.amount_change | abs | gbp }} on {{ payment.change_date.strftime("%d %b %Y") }}
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if payment.last_seen > payment.booked_on %}
+                <p class="note">A later payment on {{ payment.last_seen.strftime("%d %b %Y") }} falls outside this matching sequence.</p>
                 {% endif %}
-                <ol>
-                    <li>{{ payment.first_date.strftime("%d %b %Y") }} &middot; {{ payment.first_amount | gbp }}</li>
-                    <li>{{ payment.previous_date.strftime("%d %b %Y") }} &middot; {{ payment.previous_amount | gbp }}</li>
-                    <li>{{ payment.booked_on.strftime("%d %b %Y") }} &middot; {{ payment.debit | gbp }}</li>
-                </ol>
-                <form class="review-form" method="post" action="{{ url_for('review_payment') }}">
-                    <input type="hidden" name="review_token" value="{{ session.review_token }}">
-                    <input type="hidden" name="dataset" value="{{ dataset.id }}">
-                    <input type="hidden" name="year" value="{{ year }}">
-                    <input type="hidden" name="transaction_number" value="{{ payment.transaction_number }}">
-                    <button type="submit" name="status" value="confirmed">Confirm</button>
-                    <button class="secondary" type="submit" name="status" value="dismissed">Dismiss</button>
-                    <button class="secondary" type="submit" name="status" value="pending">Reset</button>
-                </form>
+                {# The browser opens and closes details when its summary is clicked. #}
+                <details>
+                    <summary>Payment history and review <span class="status {{ status }}">{{ status | capitalize }}</span></summary>
+                    <ul class="evidence">
+                        <li><time datetime="{{ payment.first_date }}">{{ payment.first_date.strftime("%d %b %Y") }}</time> <strong>{{ payment.first_amount | gbp }}</strong></li>
+                        <li><time datetime="{{ payment.previous_date }}">{{ payment.previous_date.strftime("%d %b %Y") }}</time> <strong>{{ payment.previous_amount | gbp }}</strong></li>
+                        <li><time datetime="{{ payment.booked_on }}">{{ payment.booked_on.strftime("%d %b %Y") }}</time> <strong>{{ payment.debit | gbp }}</strong></li>
+                    </ul>
+                    <form class="review-form" method="post" action="{{ url_for('review_payment') }}">
+                        <input type="hidden" name="review_token" value="{{ session.review_token }}">
+                        <input type="hidden" name="dataset" value="{{ dataset.id }}">
+                        <input type="hidden" name="year" value="{{ year }}">
+                        <input type="hidden" name="transaction_number" value="{{ payment.transaction_number }}">
+                        <button type="submit" name="status" value="confirmed">Confirm</button>
+                        <button class="secondary" type="submit" name="status" value="dismissed">Dismiss</button>
+                        {% if status != "pending" %}
+                        <button class="secondary" type="submit" name="status" value="pending">Reset</button>
+                        {% endif %}
+                    </form>
+                </details>
             </article>
         {% else %}
             <p>No recurring payments found.</p>

@@ -3,7 +3,7 @@ from datetime import date
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template, request, session, url_for
-from psycopg import OperationalError
+from psycopg import Error
 from psycopg.errors import UndefinedTable
 from psycopg.rows import dict_row
 
@@ -76,11 +76,14 @@ def dashboard():
                 months = cursor.fetchall()
                 if months:
                     cursor.execute("""
-                        SELECT category, sum(debit) AS outgoing
+                        SELECT coalesce(nullif(regexp_replace(category,
+                                   '^[[:space:]]+|[[:space:]]+$', '', 'g'), ''), 'Uncategorised')
+                                   AS category_label,
+                               sum(debit) AS outgoing
                         FROM transactions
                         WHERE dataset_id = %s AND booked_on BETWEEN %s AND %s AND debit > 0
-                        GROUP BY category
-                        ORDER BY outgoing DESC, category
+                        GROUP BY category_label
+                        ORDER BY outgoing DESC, category_label
                     """, period)
                     categories = cursor.fetchall()
                     # Earlier years can supply the first payments in a match.
@@ -90,10 +93,6 @@ def dashboard():
     except UndefinedTable:
         # The importer creates the tables on the first import.
         return render_template("dashboard.html", datasets=[])
-    except (OperationalError, ValueError):
-        return render_template(
-            "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running."
-        ), 503
 
     incoming = outgoing = count = peak = 0
     for month in months:
@@ -151,12 +150,18 @@ def review_payment():
                 abort(404)
     except UndefinedTable:
         abort(404)
-    except (OperationalError, ValueError):
-        return render_template(
-            "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running."
-        ), 503
 
     return redirect(url_for("dashboard", dataset=dataset_id, year=year, _anchor="recurring"), code=303)
+
+
+@app.errorhandler(Error)
+@app.errorhandler(ValueError)
+def database_error(error):
+    app.logger.error("Database request failed: %s", error)
+    return render_template(
+        "dashboard.html", error="Check DATABASE_URL and make sure PostgreSQL is running "
+        "and your database user has access."
+    ), 503
 
 
 if __name__ == "__main__":
