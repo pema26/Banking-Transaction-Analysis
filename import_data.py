@@ -10,7 +10,7 @@ import psycopg
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
-from db import save_transactions
+from db import normalise_labels, save_transactions
 
 
 MONEYDATA_SHEET = "Anonymized Original with Catego"
@@ -57,15 +57,16 @@ def read_transaction(row):
     if (debit > zero) == (credit > zero):
         raise ValueError("enter exactly one positive debit or credit")
 
+    kind, category = normalise_labels(row["Transaction Type"], row["Category"])
     return {
         "number": number,
         "booked_on": date.fromisoformat(row["Transaction Date"].strip()),
-        "kind": row["Transaction Type"],
+        "kind": kind,
         "description": description,
         "debit": debit,
         "credit": credit,
         "balance": read_amount(row, "Balance"),
-        "category": row["Category"],
+        "category": category,
     }
 
 
@@ -131,8 +132,6 @@ def read_moneydata(path):
                 row[column] = "" if value is None else str(value)
             try:
                 row["Transaction Date"] = moneydata_date(values[1]).isoformat()
-                row["Transaction Type"] = row["Transaction Type"].strip().upper() or "UNKNOWN"
-                row["Category"] = row["Category"].strip() or "Uncategorised"
                 transaction = read_transaction(row)
                 number = transaction["number"]
                 booked_on = transaction["booked_on"]

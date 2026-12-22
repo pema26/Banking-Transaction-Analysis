@@ -19,6 +19,10 @@ def ensure_schema(connection):
     connection.commit()
 
 
+def normalise_labels(kind, category):
+    return kind.strip().upper() or "UNKNOWN", category.strip() or "Uncategorised"
+
+
 def save_transactions(dataset, transactions):
     dataset = dataset.strip()
     if not 1 <= len(dataset) <= 80:
@@ -42,15 +46,18 @@ def save_transactions(dataset, transactions):
             SELECT transaction_number, booked_on, kind, description, debit, credit, balance, category
             FROM transactions WHERE dataset_id = %s
         """, (dataset_id,)):
-            existing[row[0]] = row[1:]
+            number, day, kind, description, debit, credit, balance, category = row
+            # Older imports may have kept spaces or blank labels in these fields.
+            kind, category = normalise_labels(kind, category)
+            existing[number] = (day, kind, description, debit, credit, balance, category)
 
         new_rows = []
         for transaction in transactions:
             number = transaction["number"]
+            kind, category = normalise_labels(transaction["kind"], transaction["category"])
             values = (
-                transaction["booked_on"], transaction["kind"], transaction["description"],
-                transaction["debit"], transaction["credit"], transaction["balance"],
-                transaction["category"],
+                transaction["booked_on"], kind, transaction["description"],
+                transaction["debit"], transaction["credit"], transaction["balance"], category,
             )
             if number in existing:
                 if existing[number] != values:
