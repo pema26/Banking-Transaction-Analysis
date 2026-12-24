@@ -6,7 +6,7 @@ Choose an account and year to see monthly totals. Each recurring-payment suggest
 
 ## Run the demo on Windows
 
-You need Python 3.10 or newer and a running PostgreSQL server. Run the PowerShell commands from the root of this repo.
+Requires Python 3.10 or newer and a running PostgreSQL server. Run the PowerShell commands from the root of this repo.
 
 ### 1. Set up PostgreSQL
 
@@ -43,7 +43,7 @@ Remove-Variable secret, password, encoded
 .\.venv\Scripts\python.exe app.py
 ```
 
-Open [the dashboard](http://127.0.0.1:5000) and choose **Demo**, then **2024**. March shows £12.50 in, £137.99 out, and −£125.49 net. Music Plan shows payments of £8.99, £8.99, and £12.99. Try confirming it, refreshing the page, and resetting it.
+Open the dashboard and choose **Demo**, then **2024**. The year summary shows £12.50 in, £155.97 out, −£143.47 net, and 7 transactions. The March row shows £12.50 in and £137.99 out. Music Plan shows payments of £8.99, £8.99, and £12.99. Try confirming it, refreshing the page, and resetting it.
 
 The first import creates the tables and adds seven synthetic transactions. Repeating it with the same dataset adds zero. Set `DATABASE_URL` again if you open a new terminal. On macOS or Linux, use `python3 -m venv .venv` and `./.venv/bin/python` for the Python commands, and set `DATABASE_URL` in your shell before running the importer and app.
 
@@ -55,11 +55,11 @@ Use the column headers from [data/sample.csv](data/sample.csv), UTF-8 encoding, 
 .\.venv\Scripts\python.exe import_data.py data/my_statement.csv --dataset "Current account"
 ```
 
-Use a separate dataset name for each account. A transaction number is unique within its account. If an existing number comes back with different values, the entire import is rejected. Run the importer without `--dataset` to validate a file and print its row count. The `data` directory holds local statements, and Git tracks just the synthetic sample there.
+Use a separate dataset name for each account. A transaction number is unique within its account. If an existing number comes back with different values, the entire import is rejected. Run the importer without `--dataset` to validate a file and print its row count. The `data` directory tracks the synthetic sample and the published MoneyData workbook. Other statements in that folder stay local.
 
 ### Import the published MoneyData workbook
 
-Download `laramee26openBankTransactionData.xlsx` and put it in `data/`. This is Robert Laramee's anonymised *Bank Transactions Dataset*, version 1, available under CC BY 4.0. [Mendeley Data record](https://data.mendeley.com/datasets/dnxtg6n4rv/1)
+The [bundled workbook](data/laramee26openBankTransactionData.xlsx) is Robert Laramee's anonymised *Bank Transactions Dataset*, version 1, available under CC BY 4.0. [Mendeley Data record](https://data.mendeley.com/datasets/dnxtg6n4rv/1)
 
 ```powershell
 .\.venv\Scripts\python.exe import_data.py data/laramee26openBankTransactionData.xlsx --dataset MoneyData
@@ -93,4 +93,4 @@ From a terminal with `DATABASE_URL` set, run:
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The tests build a small synthetic workbook, check date handling, and exercise the importer, dashboard, and review form. The PostgreSQL tests create and remove a temporary schema, so use a role with permission to create schemas. You can run the workbook tests with `DATABASE_URL` unset. The database tests will be skipped.
+The tests check date handling on a small synthetic workbook and verify the published workbook's row count, dates, totals, and reimport. They also check dashboard totals, suggestion order, and saved reviews. The PostgreSQL tests create and remove a temporary schema, so use a role with permission to create schemas. You can run the workbook tests with `DATABASE_URL` unset. The database tests will be skipped.

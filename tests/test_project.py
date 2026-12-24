@@ -7,6 +7,7 @@ and recurring payment reviews.
 import os
 import unittest
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -23,7 +24,9 @@ from db import connect, save_transactions
 from import_data import MONEYDATA_COLUMNS, MONEYDATA_SHEET, read_transactions
 
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data" / "sample.csv"
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+SAMPLE = DATA_DIR / "sample.csv"
+MONEYDATA = DATA_DIR / "laramee26openBankTransactionData.xlsx"
 
 
 class DashboardErrorTests(unittest.TestCase):
@@ -103,6 +106,41 @@ class PostgreSQLTests(unittest.TestCase):
         page = app.test_client().get("/")
         self.assertIn("Uncategorised", page.text)
 
+    def test_published_workbook_import_and_dashboard(self):
+        transactions = read_transactions(MONEYDATA)
+        self.assertEqual(save_transactions("MoneyData", transactions), 6567)
+        self.assertEqual(save_transactions("MoneyData", transactions), 0)
+        with connect() as connection:
+            dataset_id = connection.execute("SELECT id FROM datasets WHERE name = 'MoneyData'").fetchone()[0]
+            totals = connection.execute("""
+                SELECT count(*), min(booked_on), max(booked_on), sum(debit), sum(credit)
+                FROM transactions WHERE dataset_id = %s
+            """, (dataset_id,)).fetchone()
+        self.assertEqual(totals, (
+            6567, date(2015, 7, 27), date(2022, 7, 25), Decimal("511178.92"), Decimal("503203.29"),
+        ))
+
+        page = app.test_client().get("/", query_string={"dataset": dataset_id, "year": 2022})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("8 suggestions", page.text)
+        self.assertIn("VIRGIN MEDIA PYMTS", page.text)
+        self.assertIn("\u00a330.75 on 17 Jun 2022", page.text)
+
+    def test_newest_matches_come_first_and_later_payment_is_explained(self):
+        sample = read_transactions(SAMPLE)
+        # Eight days after the March match is too soon for the next monthly bill.
+        later = dict(sample[0], number=8, booked_on=date(2024, 4, 8))
+        gym = []
+        for number, month in enumerate((2, 3, 4), start=9):
+            gym.append(dict(sample[0], number=number, booked_on=date(2024, month, 15), description="Zeta Gym"))
+        save_transactions("Demo", sample + [later] + gym)
+
+        page = app.test_client().get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertLess(page.text.index("Zeta Gym"), page.text.index("Music Plan"))
+        self.assertIn("Last matching payment 31 Mar 2024", page.text)
+        self.assertIn("A later payment on 08 Apr 2024 falls outside this matching sequence", page.text)
+
     def test_import_dashboard_and_review(self):
         sample = read_transactions(SAMPLE)
         self.assertEqual(save_transactions("Demo", sample), 7)
@@ -115,6 +153,7 @@ class PostgreSQLTests(unittest.TestCase):
         page = client.get("/", query_string={"dataset": ids["Demo"], "year": 2024})
         self.assertEqual(page.status_code, 200)
         self.assertIn("Music Plan", page.text)
+        self.assertIn("£12.50", page.text)
         self.assertIn("-£143.47", page.text)
         self.assertIn("£155.97", page.text)
         self.assertIn("Money out by category", page.text)
@@ -129,6 +168,12 @@ class PostgreSQLTests(unittest.TestCase):
         self.assertIn(">Confirmed</span>", result.text)
         other = client.get("/", query_string={"dataset": ids["Other"], "year": 2024})
         self.assertIn(">Pending</span>", other.text)
+
+        form["status"] = "dismissed"
+        result = client.post("/review", data=form, follow_redirects=True)
+        self.assertIn(">Dismissed</span>", result.text)
+        refreshed = client.get("/", query_string={"dataset": ids["Demo"], "year": 2024})
+        self.assertIn(">Dismissed</span>", refreshed.text)
 
         form["status"] = "pending"
         result = client.post("/review", data=form, follow_redirects=True)
