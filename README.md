@@ -1,4 +1,4 @@
-# Payment Review
+# Banking Transaction Analysis
 
 A local dashboard for reviewing monthly cash flow and spotting possible recurring payments in bank statements. It uses Python and Flask for the app, PostgreSQL for storage and queries, and Jinja for the HTML.
 
